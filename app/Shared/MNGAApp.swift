@@ -20,6 +20,9 @@ struct MNGAApp: App {
 
   init() {
     logger.info("MNGA Init")
+    #if os(iOS)
+      SafeAreaLoopGuard.install()
+    #endif
     logicInitialConfigure()
     ProMotionDisplayLink.shared.setEnabled(prefs.forceProMotionDisplayLink)
 

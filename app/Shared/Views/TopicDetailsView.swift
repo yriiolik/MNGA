@@ -841,7 +841,11 @@ struct TopicDetailsView: View {
     .refreshable(dataSource: dataSource)
     .toolbarRole(.editor) // make title left aligned
     .toolbar(bottomBarVisibility, for: .bottomBar)
-    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { contentMaxX = $0 }
+    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) {
+      if usesColumnLayout, contentMaxX != $0 {
+        contentMaxX = $0
+      }
+    }
     .onChange(of: usesColumnLayout) { refreshBottomBar() }
     .onChange(of: postReply?.sent) { reloadPageAfter(sent: $1) }
     .onChange(of: dataSource.latestError) { onError(e: $1) }

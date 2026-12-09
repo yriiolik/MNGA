@@ -5,7 +5,6 @@
 //  Created by Bugen Zhao on 6/28/21.
 //
 
-import CustomNavigationTitle
 import Foundation
 import SDWebImageSwiftUI
 import SwiftUI
@@ -241,23 +240,6 @@ struct TopicListView: View {
   }
 
   @ViewBuilder
-  var principal: some View {
-    HStack(alignment: .center, spacing: 6) {
-      ForumIconView(iconURL: forum.iconURL)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(forum.name.localized)
-          .fontWeight(.semibold)
-        if let parentForumName {
-          Text(parentForumName)
-            .font(.caption)
-            .foregroundColor(.secondary)
-        }
-      }
-    }
-    .lineLimit(1)
-  }
-
-  @ViewBuilder
   var refreshButton: some View {
     Button(action: { triggerRefresh.toggle() }) {
       if dataSource.isRefreshing, !dataSource.notLoaded {
@@ -318,10 +300,7 @@ struct TopicListView: View {
           }
       } else {
         List {
-          Section(header:
-            Text(orderOrDefault.description)
-              .titleVisibilityAnchor())
-          {
+          Section(header: Text(orderOrDefault.description)) {
             EmptyView().id("top-placeholder") // for auto refresh
             SafeForEach(itemBindings, id: \.id) { topicBinding in
               topicLink($topic: topicBinding)
@@ -346,8 +325,8 @@ struct TopicListView: View {
     }
     .searchable(model: searchModel, prompt: "Search Topics".localized, if: !mock)
     .navigationTitle(forum.name)
+    .maybeNavigationSubtitle(parentForumName ?? "")
     .navigationBarTitleDisplayMode(.large)
-    .scrollAwareTitle { principal }
     .sheet(isPresented: $showingSubforumsModal) { subforumsModal }
     .onChange(of: postReply?.sent) { dataSource.reload(page: 1, evenIfNotLoaded: false) }
     .navigationDestination(item: $currentShowingSubforum) { TopicListView.build(forum: $0) }
