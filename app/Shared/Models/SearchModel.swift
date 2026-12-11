@@ -14,6 +14,7 @@ import SwiftUIX
 class BasicSearchModel: ObservableObject {
   @Published var text = ""
   @Published var commitedText: String? = nil
+  @Published var isOuterSearchPresented = false
 
   private var cancellables = Set<AnyCancellable>()
 
@@ -30,6 +31,16 @@ class BasicSearchModel: ObservableObject {
 
   func cancel() {
     commitedText = nil
+  }
+
+  func activateOuterSearch() {
+    isOuterSearchPresented = true
+  }
+
+  func dismissOuterSearch() {
+    text = ""
+    commitedText = nil
+    isOuterSearchPresented = false
   }
 }
 
@@ -59,6 +70,7 @@ struct SearchableModifier: ViewModifier {
   let prompt: String
 
   @Environment(\.usesColumnLayout) var usesColumnLayout
+  @Environment(\.outerVerticalEdge) var outerVerticalEdge
 
   var layoutSpecificPlacement: SearchFieldPlacement {
     if usesColumnLayout {
@@ -71,9 +83,13 @@ struct SearchableModifier: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    content
-      .searchable(text: $model.text, placement: layoutSpecificPlacement, prompt: prompt)
-      .onSubmit(of: .search) { model.commit() }
+    if outerVerticalEdge != nil {
+      content
+    } else {
+      content
+        .searchable(text: $model.text, placement: layoutSpecificPlacement, prompt: prompt)
+        .onSubmit(of: .search) { model.commit() }
+    }
   }
 }
 

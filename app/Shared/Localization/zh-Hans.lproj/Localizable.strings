@@ -385,3 +385,15 @@
 "Pink" = "粉色";
 "Brown" = "棕色";
 "Gray" = "灰色";
+
+"Forum & Favorites" = "版块与收藏";
+"More & Source" = "更多浏览与来源";
+"Account & Forums" = "账号与版块管理";
+"More & Account" = "更多与账号";
+"Exit Search" = "退出搜索";
+"Quick Favorite" = "快速收藏";
+"Remove Favorite" = "取消默认收藏";
+"Sort by Post Date" = "改为按发布时间";
+"Sort by Last Reply" = "改为按最新回复";
+"Done Editing" = "完成编辑";
+"Navigate Pasteboard Link" = "打开剪贴板链接";

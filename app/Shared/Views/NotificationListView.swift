@@ -10,7 +10,9 @@ import SwiftUI
 import SwiftUIX
 
 struct NotificationListView: View {
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
   @StateObject var notis = NotificationModel.shared
+  @State private var triggerRefresh = false
 
   @ViewBuilder
   func buildLink(for binding: Binding<Notification>) -> some View {
@@ -83,17 +85,47 @@ struct NotificationListView: View {
           .onAppear { notis.initialLoad() }
       } else {
         List {
-          ForEach($notis.items, id: \.id) { notification in
-            buildLink(for: notification)
+          if outerVerticalEdge != nil {
+            Section {
+              OuterScreenHeaderView(
+                title: "Notifications".localized,
+                subtitle: notis.unreadCount > 0 ? "\(notis.unreadCount) Unread" : "All Read",
+              )
+            }
+          }
+          Section {
+            EmptyView().id("top-placeholder")
+            ForEach($notis.items, id: \.id) { notification in
+              buildLink(for: notification)
+            }
           }
         }
       }
     }
-    .navigationTitle("Notifications")
-    .maybeNavigationSubtitle(localized: notis.unreadCount > 0 ? "\(notis.unreadCount) Unread" : "All Read")
+    .navigationTitle(outerVerticalEdge != nil ? "" : "Notifications")
+    .if(outerVerticalEdge == nil) {
+      $0.maybeNavigationSubtitle(localized: notis.unreadCount > 0 ? "\(notis.unreadCount) Unread" : "All Read")
+    }
     .mayGroupedListStyle()
-    .refreshable(dataSource: notis)
-    .toolbar { ToolbarItem(placement: .primaryAction) { markAllAsReadButton } }
+    .refreshable(dataSource: notis, triggerRefresh: triggerRefresh)
+    .toolbar {
+      if outerVerticalEdge != nil {
+        MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          Button(action: { triggerRefresh.toggle() }) {
+            if notis.isRefreshing, !notis.notLoaded {
+              ProgressView()
+            } else {
+              Label("Refresh", systemImage: "arrow.clockwise")
+            }
+          }
+        }
+        MaybeToolbarSpacer(.fixed, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { markAllAsReadButton }
+      } else {
+        ToolbarItem(placement: .primaryAction) { markAllAsReadButton }
+      }
+    }
   }
 }
 

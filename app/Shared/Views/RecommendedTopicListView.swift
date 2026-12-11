@@ -13,7 +13,9 @@ struct RecommendedTopicListView: View {
 
   let forum: Forum
 
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
   @StateObject var dataSource: DataSource
+  @State private var triggerRefresh = false
 
   static func build(forum: Forum) -> Self {
     let dataSource = DataSource(
@@ -43,15 +45,37 @@ struct RecommendedTopicListView: View {
           .onAppear { dataSource.initialLoad() }
       } else {
         List {
-          SafeForEach($dataSource.items, id: \.id) { topic in
-            TopicRowLinkView(topic: topic, useTopicPostDate: true)
-              .onAppear { dataSource.loadMoreIfNeeded(currentItem: topic.w) }
+          if outerVerticalEdge != nil {
+            Section {
+              OuterScreenHeaderView(kicker: forum.name, title: "Recommended Topics".localized)
+            }
+          }
+          Section {
+            EmptyView().id("top-placeholder")
+            SafeForEach($dataSource.items, id: \.id) { topic in
+              TopicRowLinkView(topic: topic, useTopicPostDate: true)
+                .onAppear { dataSource.loadMoreIfNeeded(currentItem: topic.w) }
+            }
           }
         }
         .mayGroupedListStyle()
       }
-    }.navigationTitle("Recommended Topics")
-      .maybeNavigationSubtitle(forum.name)
-      .refreshable(dataSource: dataSource)
+    }.navigationTitle(outerVerticalEdge != nil ? "" : "Recommended Topics")
+      .if(outerVerticalEdge == nil) { $0.maybeNavigationSubtitle(forum.name) }
+      .refreshable(dataSource: dataSource, triggerRefresh: triggerRefresh)
+      .toolbar {
+        if outerVerticalEdge != nil {
+          MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+          ToolbarItem(placement: .bottomBar) {
+            Button(action: { triggerRefresh.toggle() }) {
+              if dataSource.isRefreshing, !dataSource.notLoaded {
+                ProgressView()
+              } else {
+                Label("Refresh", systemImage: "arrow.clockwise")
+              }
+            }
+          }
+        }
+      }
   }
 }

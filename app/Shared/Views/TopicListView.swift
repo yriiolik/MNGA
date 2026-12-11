@@ -47,12 +47,19 @@ struct TopicListView: View {
   @StateObject var favoriteForums = FavoriteForumsStorage.shared
   @StateObject var searchModel: TopicSearchModel
   @StateObject var prefs = PreferencesStorage.shared
+  @StateObject var notis = NotificationModel.shared
 
   @Environment(\.usesColumnLayout) var usesColumnLayout
+  @Environment(\.outerVerticalEdge) var outerVerticalEdge
+  @Environment(\.inNotificationSheet) var inNotificationSheet
   @State var currentShowingSubforum: Forum? = nil
   @State var showingSubforumsModal = false
   @State var order: TopicListRequest.Order? = nil
   @State var triggerRefresh = false
+
+  var isOuterScreen: Bool {
+    outerVerticalEdge != nil
+  }
 
   var orderOrDefault: TopicListRequest.Order {
     order ?? prefs.defaultTopicListOrder
@@ -259,8 +266,19 @@ struct TopicListView: View {
 
   @ViewBuilder
   var refreshButton: some View {
-    Button(action: { triggerRefresh.toggle() }) {
-      if dataSource.isRefreshing, !dataSource.notLoaded {
+    Button(action: {
+      if let searchDS = searchModel.dataSource {
+        searchDS.refresh(animated: true)
+      } else {
+        triggerRefresh.toggle()
+      }
+    }) {
+      let isRefreshing = if let searchDS = searchModel.dataSource {
+        searchDS.isRefreshing && !searchDS.notLoaded
+      } else {
+        dataSource.isRefreshing && !dataSource.notLoaded
+      }
+      if isRefreshing {
         // Do not show this progress view when initial load.
         ProgressView()
       } else {
@@ -269,26 +287,119 @@ struct TopicListView: View {
     }
   }
 
+  @ViewBuilder
+  var outerOmniMenu: some View {
+    Menu {
+      // Tier 1: top quick-action ControlGroup
+      ControlGroup {
+        newTopicButton
+        if !mock {
+          Button(action: { searchModel.activateOuterSearch() }) {
+            Label("Search", systemImage: "magnifyingglass")
+          }
+        }
+        if prefs.topicListShowRefreshButton {
+          subforumButton
+        } else {
+          Button(action: { triggerRefresh.toggle() }) {
+            Label("Refresh", systemImage: "arrow.clockwise")
+          }
+        }
+      }
+
+      // Tier 1: high-frequency direct actions
+      Section {
+        if !inNotificationSheet, !prefs.hideNotificationToolbarShortcut,
+           notis.unreadCount > 0 || prefs.debugAlwaysShowNotificationBadge
+        {
+          Button(action: { notis.showingSheet = true }) {
+            Label("Notifications (\(notis.unreadCount))", systemImage: "bell.badge.fill")
+          }
+        }
+
+        if searchModel.isOuterSearchPresented || searchModel.dataSource != nil {
+          Button(action: { searchModel.dismissOuterSearch() }) {
+            Label("Exit Search", systemImage: "xmark.circle")
+          }
+        }
+
+        if !prefs.topicListShowRefreshButton {
+          subforumButton
+        }
+
+        if !mock {
+          Button(action: {
+            order = (orderOrDefault == .lastPost ? .postDate : .lastPost)
+          }) {
+            Label(
+              orderOrDefault == .lastPost ? "Sort by Post Date" : "Sort by Last Reply",
+              systemImage: "arrow.up.arrow.down",
+            )
+            Text(orderOrDefault.description)
+          }
+
+          PlusCheckNavigationLink(destination: HotTopicListView.build(forum: forum), feature: .hotTopic, isDetailLink: false) {
+            Label("Hot Topics", systemImage: "flame")
+          }
+          NavigationLink(destination: RecommendedTopicListView.build(forum: forum)) {
+            Label("Recommended Topics", systemImage: "hand.thumbsup")
+          }.isDetailLink(false)
+        }
+      }
+
+      // Tier 2: forum management, pinned topic, favorites, and Tier 3 share
+      Menu {
+        if !mock, let topicID = toppedTopicID {
+          NavigationLink(destination: TopicDetailsView.build(id: topicID)) {
+            Label("Topped Topic", systemImage: "pin")
+          }
+        }
+
+        Button(action: { favoriteForums.toggle(forum: forum) }) {
+          Label(
+            isFavorite ? "Remove from Favorites" : "Mark as Favorite",
+            systemImage: isFavorite ? "star.slash.fill" : "star",
+          )
+        }
+
+        ShareLinksView(navigationID: navID, shareTitle: forum.name)
+      } label: {
+        Label("Forum & Favorites", systemImage: "bookmark.square")
+      }
+    } label: {
+      OuterScreenOmniMenuLabel()
+    }
+  }
+
   @ToolbarContentBuilder
   var toolbar: some ToolbarContent {
-    // -- Navigation Bar
-    if !usesColumnLayout {
-      NotificationToolbarItem(placement: .navigationBarTrailing)
-    }
-    ToolbarItem(placement: .navigationBarTrailing) { moreMenu }
+    if isOuterScreen {
+      MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+      if !mock, prefs.topicListShowRefreshButton {
+        ToolbarItem(placement: .bottomBar) { refreshButton }
+        MaybeToolbarSpacer(.fixed, placement: .bottomBar)
+      }
+      ToolbarItem(placement: .bottomBar) { outerOmniMenu }
+    } else {
+      // -- Navigation Bar
+      if !usesColumnLayout {
+        NotificationToolbarItem(placement: .navigationBarTrailing)
+      }
+      ToolbarItem(placement: .navigationBarTrailing) { moreMenu }
 
-    // -- Bottom Bar
-    ToolbarItem(placement: .bottomBar) { subforumButton }
-    // FIXME: transition here may crash when navigating to subforum
-    // .maybeMatchedTransitionSource(id: "subforums", in: transition)
-    MaybeToolbarSpacer(.fixed, placement: .bottomBar)
-    MaybeBottomBarSearchToolbarItem(asSpacer: true, if: prefs.topicListShowSearchInBottombar)
-    if prefs.topicListShowRefreshButton {
+      // -- Bottom Bar
+      ToolbarItem(placement: .bottomBar) { subforumButton }
+      // FIXME: transition here may crash when navigating to subforum
+      // .maybeMatchedTransitionSource(id: "subforums", in: transition)
       MaybeToolbarSpacer(.fixed, placement: .bottomBar)
-      ToolbarItem(placement: .bottomBar) { refreshButton }
+      MaybeBottomBarSearchToolbarItem(asSpacer: true, if: prefs.topicListShowSearchInBottombar)
+      if prefs.topicListShowRefreshButton {
+        MaybeToolbarSpacer(.fixed, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { refreshButton }
+      }
+      MaybeToolbarSpacer(.fixed, placement: .bottomBar)
+      ToolbarItem(placement: .bottomBar) { newTopicButton }
     }
-    MaybeToolbarSpacer(.fixed, placement: .bottomBar)
-    ToolbarItem(placement: .bottomBar) { newTopicButton }
   }
 
   @ViewBuilder
@@ -318,36 +429,57 @@ struct TopicListView: View {
           }
       } else {
         List {
-          Section(header:
-            Text(orderOrDefault.description)
-              .titleVisibilityAnchor())
-          {
-            EmptyView().id("top-placeholder") // for auto refresh
-            SafeForEach(itemBindings, id: \.id) { topicBinding in
-              topicLink($topic: topicBinding)
-                .onAppear { dataSource.loadMoreIfNeeded(currentItem: topicBinding.w) }
+          if isOuterScreen {
+            Section {
+              OuterScreenHeaderView(
+                kicker: parentForumName,
+                title: forum.name.localized,
+                subtitle: orderOrDefault.description,
+              )
+              if searchModel.isOuterSearchPresented {
+                OuterScreenSearchBarRow(model: searchModel, prompt: "Search Topics".localized)
+              }
             }
-            .id(order)
+            Section {
+              EmptyView().id("top-placeholder") // for auto refresh
+              SafeForEach(itemBindings, id: \.id) { topicBinding in
+                topicLink($topic: topicBinding)
+                  .onAppear { dataSource.loadMoreIfNeeded(currentItem: topicBinding.w) }
+              }
+              .id(order)
+            }
+          } else {
+            Section(header:
+              Text(orderOrDefault.description)
+                .titleVisibilityAnchor())
+            {
+              EmptyView().id("top-placeholder") // for auto refresh
+              SafeForEach(itemBindings, id: \.id) { topicBinding in
+                topicLink($topic: topicBinding)
+                  .onAppear { dataSource.loadMoreIfNeeded(currentItem: topicBinding.w) }
+              }
+              .id(order)
+            }
           }
         }
       }
     }
     .refreshable(dataSource: dataSource, refreshAfterIdle: true, triggerRefresh: triggerRefresh)
-    .mayGroupedListStyle()
+    .outerScreenFullBleedList(forceShowDock: searchModel.isOuterSearchPresented)
   }
 
   var body: some View {
     Group {
       if let dataSource = searchModel.dataSource {
-        TopicSearchView(dataSource: dataSource)
+        TopicSearchView(dataSource: dataSource, searchModel: searchModel, forumName: forum.name.localized)
       } else {
         list
       }
     }
     .searchable(model: searchModel, prompt: "Search Topics".localized, if: !mock)
-    .navigationTitle(forum.name)
-    .navigationBarTitleDisplayMode(.large)
-    .scrollAwareTitle { principal }
+    .navigationTitle(isOuterScreen ? "" : forum.name)
+    .navigationBarTitleDisplayMode(isOuterScreen ? .inline : .large)
+    .if(!isOuterScreen) { $0.scrollAwareTitle { principal } }
     .sheet(isPresented: $showingSubforumsModal) { subforumsModal }
     .onChange(of: postReply?.sent) { dataSource.reload(page: 1, evenIfNotLoaded: false) }
     .navigationDestination(item: $currentShowingSubforum) { TopicListView.build(forum: $0) }

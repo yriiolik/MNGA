@@ -148,7 +148,15 @@ struct TopicDetailsView: View {
   let locateFloorInTopic: ((Post) -> Void)?
 
   @Environment(\.usesColumnLayout) private var usesColumnLayout
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
+  @Environment(\.inNotificationSheet) private var inNotificationSheet
+  @StateObject var notis = NotificationModel.shared
+  @StateObject var favoriteFolders = FavoriteFolderModel.shared
   @State private var isRefreshingBottomBar = false
+
+  private var isOuterScreen: Bool {
+    outerVerticalEdge != nil && !previewMode
+  }
   @State private var contentMaxX: CGFloat = 0
   @State var showJumpSelector = false
   @State var floorToJump: Int?
@@ -524,6 +532,9 @@ struct TopicDetailsView: View {
   var headerSectionInner: some View {
     TopicSubjectView(topic: topic, lineLimit: nil, selectableContent: true)
       .fixedSize(horizontal: false, vertical: true)
+      .if(isOuterScreen) {
+        $0.padding(outerVerticalEdge == .leading ? .leading : .trailing, 62)
+      }
 
     if let first, firstFloorExpanded {
       buildRow(post: first)
@@ -615,6 +626,27 @@ struct TopicDetailsView: View {
         .disabled(dataSource.isLoading)
         .foregroundColor(dataSource.isLoading ? .secondary : nil)
       }
+    }
+  }
+
+  @MainActor
+  private func quickToggleFavorite() async {
+    await favoriteFolders.load()
+    let targetFolderID = favoriteFolders.sortedFolders.first(where: \.isDefault)?.id
+      ?? favoriteFolders.sortedFolders.first?.id
+      ?? "0"
+    let isFavoredInDefault = topic.favorFolderIds.contains(targetFolderID)
+      || (topic.favorFolderIds.isEmpty && topic.isFavored)
+    let op: TopicFavorRequest.Operation = isFavoredInDefault ? .delete : .add
+    let res: Result<TopicFavorResponse, LogicError> = await logicCallAsync(.topicFavor(.with {
+      $0.topicID = topic.id
+      $0.operation = op
+      $0.folderID = targetFolderID
+    }))
+    if case let .success(response) = res {
+      topic.isFavored = response.isFavored
+      topic.favorFolderIds = response.folderIds
+      HapticUtils.play(type: .success)
     }
   }
 
@@ -725,23 +757,109 @@ struct TopicDetailsView: View {
     }
   }
 
+  @ViewBuilder
+  var outerOmniMenu: some View {
+    Menu {
+      if onlyPost.id != nil {
+        seeFullTopicButton
+        Button(action: { dataSource.refresh(animated: true) }) {
+          Label("Refresh", systemImage: "arrow.clockwise")
+        }
+        ShareLinksView(navigationID: topic.navID, shareTitle: topic.subject.full, viewScreenshot: { viewScreenshot() })
+      } else {
+        // Tier 1: top quick-action ControlGroup
+        ControlGroup {
+          replyButton
+          jumpButton
+          if enableAuthorOnly {
+            Button(action: { withPlusCheck(.authorOnly) {
+              action.navigateToAuthorOnly =
+                topic.authorName.isAnonymous ? .anonymous(nil) : .uid(topic.authorID)
+            } }) {
+              Label("Author Only", systemImage: "person")
+            }
+          } else {
+            Button(action: { dataSource.refresh(animated: true) }) {
+              Label("Refresh", systemImage: "arrow.clockwise")
+            }
+          }
+        }
+
+        // Tier 1: high-frequency direct actions
+        Section {
+          if !inNotificationSheet, !prefs.hideNotificationToolbarShortcut,
+             notis.unreadCount > 0 || prefs.debugAlwaysShowNotificationBadge
+          {
+            Button(action: { notis.showingSheet = true }) {
+              Label("Notifications (\(notis.unreadCount))", systemImage: "bell.badge.fill")
+            }
+          }
+
+          if !mock {
+            Button(action: { Task { await quickToggleFavorite() } }) {
+              Label(
+                topic.isFavored ? "Remove Favorite" : "Quick Favorite",
+                systemImage: topic.isFavored ? "bookmark.fill" : "bookmark",
+              )
+            }
+          }
+
+          loadFirstPageButton
+
+          Button(action: { dataSource.refresh(animated: true) }) {
+            Label("Refresh", systemImage: "arrow.clockwise")
+          }
+        }
+
+        // Tier 2: forum navigation, cache, favorite folders, and Tier 3 share/screenshot
+        Menu {
+          if let atForum {
+            Button(action: { action.navigateToForum = atForum }) {
+              Label("Goto Forum", systemImage: "list.triangle")
+              Text("\(atForum.name)")
+            }
+          }
+
+          if !localMode {
+            Button(action: { action.navigateToLocalMode = true }) {
+              Label("View Cached Topic", systemImage: "clock")
+            }
+          }
+
+          favoriteMenu
+
+          ShareLinksView(navigationID: topic.navID, shareTitle: topic.subject.full, viewScreenshot: { viewScreenshot() })
+        } label: {
+          Label("More & Source", systemImage: "compass.drawing")
+        }
+      }
+    } label: {
+      OuterScreenOmniMenuLabel()
+    }
+  }
+
   @ToolbarContentBuilder
   var toolbar: some ToolbarContent {
-    FullScreenButtonToolbarItem(contentMaxX: contentMaxX)
-    ToolbarItem(placement: .navigationBarTrailing) { progress }
-      .maybeSharedBackgroundVisibility(.hidden)
-    MaybeToolbarSpacer(.fixed, placement: .navigationBarTrailing)
-    NotificationToolbarItem(placement: .navigationBarTrailing)
-    ToolbarItem(placement: .navigationBarTrailing) { menu }
+    if isOuterScreen {
+      MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+      ToolbarItem(placement: .bottomBar) { outerOmniMenu }
+    } else {
+      FullScreenButtonToolbarItem(contentMaxX: contentMaxX)
+      ToolbarItem(placement: .navigationBarTrailing) { progress }
+        .maybeSharedBackgroundVisibility(.hidden)
+      MaybeToolbarSpacer(.fixed, placement: .navigationBarTrailing)
+      NotificationToolbarItem(placement: .navigationBarTrailing)
+      ToolbarItem(placement: .navigationBarTrailing) { menu }
 
-    ToolbarItem(placement: .bottomBar) { jumpButton }
-      .maybeMatchedTransitionSource(id: "jump", in: transition)
-    ToolbarItem(placement: .bottomBar) { loadFirstPageButton }
-    MaybeToolbarSpacer(placement: .bottomBar)
-    ToolbarItemGroup(placement: .bottomBar) {
-      // They won't show simultaneously.
-      replyButton
-      seeFullTopicButton
+      ToolbarItem(placement: .bottomBar) { jumpButton }
+        .maybeMatchedTransitionSource(id: "jump", in: transition)
+      ToolbarItem(placement: .bottomBar) { loadFirstPageButton }
+      MaybeToolbarSpacer(placement: .bottomBar)
+      ToolbarItemGroup(placement: .bottomBar) {
+        // They won't show simultaneously.
+        replyButton
+        seeFullTopicButton
+      }
     }
   }
 
@@ -834,8 +952,8 @@ struct TopicDetailsView: View {
       Button("Done", role: .maybeConfirm) {}
       Button("Cancel", role: .cancel) { newFolderName = nil }
     }
-    .navigationTitle(title ?? "")
-    .maybeNavigationSubtitle(subtitle ?? "")
+    .navigationTitle(isOuterScreen ? "" : (title ?? ""))
+    .if(!isOuterScreen) { $0.maybeNavigationSubtitle(subtitle ?? "") }
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { toolbar }
     .refreshable(dataSource: dataSource)
@@ -858,7 +976,7 @@ struct TopicDetailsView: View {
         main
       }
     }
-    .mayGroupedListStyle()
+    .outerScreenFullBleedList(enableSwipeBack: !previewMode)
     .onAppear { dataSource.initialLoad() }
     .onChange(of: dataSource.latestResponse) { updateTopicOnNewResponse(response: $1) }
   }

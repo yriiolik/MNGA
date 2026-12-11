@@ -69,10 +69,13 @@ struct FavoriteTopicListInnerView: View {
   typealias DataSource = PagingDataSource<FavoriteTopicListResponse, Topic>
 
   let folderID: String
+  let folderName: String
+  let triggerRefresh: Bool
 
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
   @StateObject var dataSource: DataSource
 
-  static func build(folderID: String) -> Self {
+  static func build(folderID: String, folderName: String = "", triggerRefresh: Bool = false) -> Self {
     let dataSource = DataSource(
       buildRequest: { page in
         .favoriteTopicList(.with {
@@ -88,7 +91,7 @@ struct FavoriteTopicListInnerView: View {
       id: \.id,
     )
 
-    return Self(folderID: folderID, dataSource: dataSource)
+    return Self(folderID: folderID, folderName: folderName, triggerRefresh: triggerRefresh, dataSource: dataSource)
   }
 
   var body: some View {
@@ -100,15 +103,26 @@ struct FavoriteTopicListInnerView: View {
         ContentUnavailableView("No Favorites", systemImage: "bookmark")
       } else {
         List {
-          SafeForEach($dataSource.items, id: \.id) { topic in
-            TopicRowLinkView(topic: topic, dimmedSubject: false, showIndicators: false)
-              .onAppear { dataSource.loadMoreIfNeeded(currentItem: topic.w) }
+          if outerVerticalEdge != nil {
+            Section {
+              OuterScreenHeaderView(
+                title: "Favorite Topics".localized,
+                subtitleText: folderName.isEmpty ? "Default Folder".localized : folderName,
+              )
+            }
           }
-          .onDelete { indexSet in deleteFavorites(at: indexSet) }
+          Section {
+            EmptyView().id("top-placeholder")
+            SafeForEach($dataSource.items, id: \.id) { topic in
+              TopicRowLinkView(topic: topic, dimmedSubject: false, showIndicators: false)
+                .onAppear { dataSource.loadMoreIfNeeded(currentItem: topic.w) }
+            }
+            .onDelete { indexSet in deleteFavorites(at: indexSet) }
+          }
         }
       }
     }
-    .refreshable(dataSource: dataSource)
+    .refreshable(dataSource: dataSource, triggerRefresh: triggerRefresh)
     .mayGroupedListStyle()
   }
 
@@ -127,8 +141,10 @@ struct FavoriteTopicListInnerView: View {
 }
 
 struct FavoriteTopicListView: View {
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
   @State var currentFolder: FavoriteTopicFolder? = nil
   @StateObject var folders = FavoriteFolderModel.shared
+  @State private var triggerRefresh = false
 
   func refreshCurrent() {
     withAnimation {
@@ -230,15 +246,32 @@ struct FavoriteTopicListView: View {
   var body: some View {
     Group {
       if let currentFolder {
-        FavoriteTopicListInnerView.build(folderID: currentFolder.id)
-          .id(currentFolder.id)
+        FavoriteTopicListInnerView.build(
+          folderID: currentFolder.id,
+          folderName: currentFolder.name,
+          triggerRefresh: triggerRefresh,
+        )
+        .id(currentFolder.id)
       } else {
         ProgressView()
           .task { await loadFolders() }
       }
     }
-    .navigationTitle("Favorite Topics")
-    .maybeNavigationSubtitle(currentFolder?.name ?? "Default Folder".localized)
-    .toolbar { ToolbarItem(placement: .navigationBarTrailing) { folderMenu } }
+    .navigationTitle(outerVerticalEdge != nil ? "" : "Favorite Topics")
+    .if(outerVerticalEdge == nil) { $0.maybeNavigationSubtitle(currentFolder?.name ?? "Default Folder".localized) }
+    .toolbar {
+      if outerVerticalEdge != nil {
+        MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          Button(action: { triggerRefresh.toggle() }) {
+            Label("Refresh", systemImage: "arrow.clockwise")
+          }
+        }
+        MaybeToolbarSpacer(.fixed, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) { folderMenu }
+      } else {
+        ToolbarItem(placement: .navigationBarTrailing) { folderMenu }
+      }
+    }
   }
 }

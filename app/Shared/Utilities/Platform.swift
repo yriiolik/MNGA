@@ -10,14 +10,8 @@ import SwiftUI
 import SwiftUIX
 
 private struct MayGroupedListStyleModifier: ViewModifier {
-  @StateObject var pref = PreferencesStorage.shared
-
   func body(content: Content) -> some View {
-    if pref.useInsetGroupedModern {
-      content.listStyle(.insetGrouped)
-    } else {
-      content.listStyle(.grouped)
-    }
+    content.outerScreenFullBleedList()
   }
 }
 
@@ -149,6 +143,7 @@ extension EnvironmentValues {
 
 struct MaybeBottomBarSearchToolbarItem: ToolbarContent {
   @Environment(\.usesColumnLayout) var usesColumnLayout
+  @Environment(\.outerVerticalEdge) var outerVerticalEdge
 
   let asSpacer: Bool
   let condition: Bool
@@ -159,7 +154,9 @@ struct MaybeBottomBarSearchToolbarItem: ToolbarContent {
   }
 
   var body: some ToolbarContent {
-    if #available(iOS 26.0, *), !usesColumnLayout, condition {
+    if outerVerticalEdge != nil {
+      // On outer display vertical bar, search is triggered from the single omni-menu button.
+    } else if #available(iOS 26.0, *), !usesColumnLayout, condition {
       DefaultToolbarItem(kind: .search, placement: .bottomBar)
     } else if asSpacer {
       MaybeToolbarSpacer(.flexible, placement: .bottomBar)

@@ -22,6 +22,7 @@ extension View {
 struct TopicSubjectContentInnerView: View {
   @StateObject var prefs = PreferencesStorage.shared
   @Environment(\.topicSubjectDimmed) private var topicSubjectDimmed
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
 
   let content: String
   let lineLimit: Int?
@@ -66,17 +67,22 @@ struct TopicSubjectContentInnerView: View {
     return text
   }
 
+  private var titleFont: Font {
+    outerVerticalEdge != nil ? .system(size: 18, weight: .medium) : .headline.weight(.medium)
+  }
+
   var body: some View {
     if content.isEmpty {
       Text("Untitled")
-        .font(.headline.weight(.medium).italic())
+        .font(titleFont.italic())
         .foregroundColor(.secondary)
         .lineLimit(lineLimit)
     } else {
       Text(content)
-        .font(.headline.weight(.medium)) // headline is semibold by default
+        .font(titleFont) // headline is semibold by default
         .if(prefs.topicListSubjectMulticolor) { applyFontModifiers($0, dimmed: topicSubjectDimmed) }
         .foregroundColor(topicSubjectDimmed ? .secondary : .primary) // applicable for subjects without color modifiers
+        .lineSpacing(outerVerticalEdge != nil ? 2 : 0)
         .if(selectable) { $0.textSelection(.enabled) }
         .lineLimit(lineLimit)
     }

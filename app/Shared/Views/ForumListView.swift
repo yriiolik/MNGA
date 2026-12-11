@@ -12,11 +12,13 @@ import SwiftUIX
 struct ForumListView: View {
   @EnvironmentObject var schemes: SchemesModel
   @EnvironmentObject var paywall: PaywallModel
+  @EnvironmentObject var currentUser: CurrentUserModel
 
   @StateObject var favorites = FavoriteForumsStorage.shared
   @StateObject var searchModel = GlobalSearchModel()
   @StateObject var prefs = PreferencesStorage.shared
   @StateObject var authStorage = AuthStorage.shared
+  @StateObject var notis = NotificationModel.shared
 
   @State var categories = [Category]()
 
@@ -31,6 +33,11 @@ struct ForumListView: View {
   }
 
   @Environment(\.usesColumnLayout) var usesColumnLayout
+  @Environment(\.outerVerticalEdge) var outerVerticalEdge
+
+  var isOuterScreen: Bool {
+    outerVerticalEdge != nil
+  }
 
   // HACK: do not use @Environment, which causes some sheets (like PostReplyView) popped unexpectedly
   @State var editMode = EditMode.inactive
@@ -175,6 +182,14 @@ struct ForumListView: View {
   @ViewBuilder
   var index: some View {
     List {
+      if isOuterScreen {
+        Section {
+          OuterScreenHeaderView(title: title, isRoot: true)
+          if searchModel.isOuterSearchPresented {
+            OuterScreenSearchBarRow(model: searchModel, prompt: "Search".localized)
+          }
+        }
+      }
       favoritesSection
       if favorites.filterMode == .all {
         allForumsSection
@@ -201,34 +216,177 @@ struct ForumListView: View {
     }
   }
 
-  @ToolbarContentBuilder
-  var toolbar: some ToolbarContent {
-    ToolbarItem(placement: .navigationBarLeading) { UserMenuView() }
-    if !usesColumnLayout {
-      NotificationToolbarItem(
-        placement: .navigationBarLeading,
-        show: .fromUserMenu,
-      )
-    }
-
-    if !paywall.status.isPaid {
-      ToolbarItem(placement: .navigationBarTrailing) { unlockButton }
-      MaybeToolbarSpacer(.fixed, placement: .navigationBarTrailing)
-    }
-    ToolbarItem(placement: .navigationBarTrailing) { filter }
-
-    MaybeBottomBarSearchToolbarItem(asSpacer: false)
-
-    if schemes.canTryNavigateToPasteboardURL {
-      MaybeToolbarSpacer(placement: .bottomBar)
-      ToolbarItem(placement: .bottomBar) {
-        Button(action: schemes.navigateToPasteboardURL) {
-          HStack {
-            Image(systemName: "arrow.right.page.on.clipboard")
-            Text("Navigate")
+  @ViewBuilder
+  var outerOmniMenu: some View {
+    Menu {
+      // Tier 1: top quick-action ControlGroup
+      ControlGroup {
+        Button(action: { searchModel.activateOuterSearch() }) {
+          Label("Search", systemImage: "magnifyingglass")
+        }
+        if currentUser.user != nil {
+          Button(action: { notis.showingFromUserMenu = true }) {
+            Label(
+              "Notifications",
+              systemImage: notis.unreadCount > 0 ? "bell.badge.fill" : "bell",
+            )
           }
         }
-        .buttonStyle(.borderedProminent)
+        Button(action: { prefs.showing = true }) {
+          Label("Settings", systemImage: "gear")
+        }
+      }
+
+      // Tier 1: high-frequency direct actions
+      Section {
+        if schemes.canTryNavigateToPasteboardURL {
+          Button(action: schemes.navigateToPasteboardURL) {
+            Label("Navigate Pasteboard Link", systemImage: "arrow.right.page.on.clipboard")
+          }
+        }
+
+        if searchModel.isOuterSearchPresented || !searchModel.text.isEmpty {
+          Button(action: { searchModel.dismissOuterSearch() }) {
+            Label("Exit Search", systemImage: "xmark.circle")
+          }
+        }
+
+        if currentUser.user != nil {
+          NavigationLink(destination: FavoriteTopicListView().hidesOverlaidSidebar()) {
+            Label("Favorite Topics", systemImage: "bookmark")
+          }
+          PlusCheckNavigationLink(destination: TopicHistoryListView.build().hidesOverlaidSidebar(), feature: .topicHistory) {
+            Label("History", systemImage: "clock")
+          }
+          PlusCheckNavigationLink(destination: ShortMessageListView.build().hidesOverlaidSidebar(), feature: .shortMessage) {
+            Label("Short Messages", systemImage: "message")
+          }
+        } else {
+          Button(action: {
+            authStorage.clearCurrentAuth()
+            if !authStorage.signedIn {
+              authStorage.isSigning = true
+            }
+          }) {
+            Label("Sign In", systemImage: "person.crop.circle.badge.plus")
+          }
+        }
+
+        Button(action: {
+          withAnimation {
+            favorites.filterMode = (favorites.filterMode == .all ? .favoritesOnly : .all)
+          }
+        }) {
+          Label(
+            favorites.filterMode == .all ? "Favorites Only" : "All Forums",
+            systemImage: "line.horizontal.3.decrease.circle",
+          )
+        }
+      }
+
+      // Tier 2: account & forum management
+      Menu {
+        if let user = currentUser.user {
+          NavigationLink(destination: UserProfileView.build(user: user).hidesOverlaidSidebar()) {
+            Label("My Profile", systemImage: "person.text.rectangle")
+          }
+        }
+
+        Button(action: {
+          editMode = (editMode == .active ? .inactive : .active)
+        }) {
+          Label(
+            editMode == .active ? "Done Editing" : "Edit Favorites",
+            systemImage: "list.star",
+          )
+        }
+
+        Toggle(isOn: $favorites.useRemoteFavoriteForums.animation().withPlusCheck(.syncForums)) {
+          Label("Sync Favorites", systemImage: favorites.useRemoteFavoriteForums ? "icloud" : "icloud.slash")
+        }
+
+        if favorites.filterMode == .all {
+          if collapsedCategories.inner.isEmpty {
+            Button(action: { collapsedCategories.inner.formUnion(categories.map(\.id)) }) {
+              Label("Collapse All Categories", systemImage: "chevron.up")
+            }
+          } else {
+            Button(action: { collapsedCategories.inner.removeAll() }) {
+              Label("Expand All Categories", systemImage: "chevron.down")
+            }
+          }
+        }
+
+        // Tier 3: accounts, Plus, and about
+        Menu {
+          if authStorage.signedIn {
+            if authStorage.allAuthInfos.count > 1 {
+              Picker("Accounts", selection: $authStorage.authInfo) {
+                ForEach(authStorage.allAuthInfos.sorted(by: { $0.uid < $1.uid }), id: \.uid) { info in
+                  Text(info.cachedName.isEmpty ? info.uid : info.cachedName).tag(info)
+                }
+              }.disableWithPlusCheck(.multiAccount)
+                .onChange(of: authStorage.authInfo) { FavoriteFolderModel.shared.reset() }
+            }
+            Button(action: { withPlusCheck(.multiAccount) { authStorage.isSigning = true } }) {
+              Label("Add Account", systemImage: "person.crop.circle.fill.badge.plus")
+            }
+            Button(role: .destructive, action: { authStorage.clearCurrentAuth() }) {
+              Label("Sign Out", systemImage: "person.crop.circle.fill.badge.minus")
+            }
+          }
+          if !paywall.status.isPaid {
+            Button(action: { paywall.isShowingModal = true }) {
+              Label("Unlock Plus", systemImage: "sparkles")
+            }
+          }
+          NavigationLink(destination: AboutView()) {
+            Label("About & Feedback", systemImage: "hands.sparkles")
+          }
+        } label: {
+          Label("More & Account", systemImage: "ellipsis.circle")
+        }
+      } label: {
+        Label("Account & Forums", systemImage: "person.crop.circle")
+      }
+    } label: {
+      OuterScreenOmniMenuLabel()
+    }
+  }
+
+  @ToolbarContentBuilder
+  var toolbar: some ToolbarContent {
+    if isOuterScreen {
+      MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+      ToolbarItem(placement: .bottomBar) { outerOmniMenu }
+    } else {
+      ToolbarItem(placement: .navigationBarLeading) { UserMenuView() }
+      if !usesColumnLayout {
+        NotificationToolbarItem(
+          placement: .navigationBarLeading,
+          show: .fromUserMenu,
+        )
+      }
+
+      if !paywall.status.isPaid {
+        ToolbarItem(placement: .navigationBarTrailing) { unlockButton }
+        MaybeToolbarSpacer(.fixed, placement: .navigationBarTrailing)
+      }
+      ToolbarItem(placement: .navigationBarTrailing) { filter }
+
+      MaybeBottomBarSearchToolbarItem(asSpacer: false)
+
+      if schemes.canTryNavigateToPasteboardURL {
+        MaybeToolbarSpacer(placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          Button(action: schemes.navigateToPasteboardURL) {
+            HStack {
+              Image(systemName: "arrow.right.page.on.clipboard")
+              Text("Navigate")
+            }
+          }
+          .buttonStyle(.borderedProminent)
+        }
       }
     }
   }
@@ -253,10 +411,18 @@ struct ForumListView: View {
     }
     .searchable(model: searchModel, prompt: "Search".localized)
     .refreshable { await loadData(); await favorites.sync() }
-    .navigationTitle(title)
-    .navigationBarTitleDisplayMode(.large)
-    .listStyle(.sidebar) // collapsible
+    .navigationTitle(isOuterScreen ? "" : title)
+    .navigationBarTitleDisplayMode(isOuterScreen ? .inline : .large)
+    .outerScreenFullBleedList(fallbackSidebar: true, forceShowDock: searchModel.isOuterSearchPresented) // collapsible on regular/standard layouts
     .toolbar { toolbar }
+    .onChange(of: authStorage.authInfo.uid, initial: true) {
+      if isOuterScreen {
+        currentUser.loadData(uid: $1)
+      }
+    }
+    .if(isOuterScreen) {
+      $0.navigationDestination(isPresented: $notis.showingFromUserMenu) { NotificationListView() }
+    }
   }
 
   func loadData() async {

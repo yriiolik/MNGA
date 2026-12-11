@@ -125,9 +125,16 @@ struct UserSearchView: View {
 
 struct GlobalSearchView: View {
   @ObservedObject var model: GlobalSearchModel
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
 
   var body: some View {
     List {
+      if outerVerticalEdge != nil {
+        Section {
+          OuterScreenHeaderView(title: "Search".localized, isRoot: true)
+          OuterScreenSearchBarRow(model: model, prompt: "Search".localized)
+        }
+      }
       if let ds = model.dataSource {
         Section(header: Text("Search \"\(model.text)\" in...")) {
           NavigationLink(destination: ForumSearchView(dataSource: ds.forum)) {
@@ -141,7 +148,7 @@ struct GlobalSearchView: View {
           }
         }
       }
-    }.listStyle(.insetGrouped)
+    }.mayGroupedListStyle()
       // Auto commit (then build a new data source) on type, so that user don't need to press enter.
       .onChange(of: model.text, initial: true) { model.commit() }
   }

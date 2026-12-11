@@ -31,6 +31,7 @@ struct UserProfileView: View {
   @StateObject var blockWords = BlockWordsStorage.shared
   @StateObject var users = UsersModel.shared
 
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
   @State var tab = Tab.topics
 
   var isMyself: Bool {
@@ -124,51 +125,101 @@ struct UserProfileView: View {
 
   @ToolbarContentBuilder
   var toolbar: some ToolbarContent {
-    ToolbarItem(placement: .principal) {
-      if shouldShowList {
-        Picker("Tab", selection: $tab.animation()) {
-          ForEach(Tab.allCases, id: \.self) {
-            Text($0.rawValue).tag($0)
+    if outerVerticalEdge != nil {
+      MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+      ToolbarItem(placement: .bottomBar) {
+        Menu {
+          if shouldShowList {
+            Section {
+              Picker("Tab", selection: $tab.animation()) {
+                ForEach(Tab.allCases, id: \.self) {
+                  Text($0.rawValue).tag($0)
+                }
+              }
+            }
           }
-        }.pickerStyle(SegmentedPickerStyle())
-          .frame(minWidth: 160)
+
+          if isMyself {
+            Section {
+              Button(action: { editSignature() }) {
+                Label("Edit Signature", systemImage: "pencil.line")
+              }
+            }
+          }
+
+          if !isMyself {
+            Section {
+              if !user.isAnonymous {
+                Button(action: { newShortMessage() }) {
+                  Label("New Short Message", systemImage: "message")
+                }
+              }
+              Button(role: blocked ? nil : .destructive, action: { blockWords.toggle(user: user.name) }) {
+                if blocked {
+                  Label("Unblock This User", systemImage: "hand.raised")
+                } else {
+                  Label("Block This User", systemImage: "hand.raised")
+                }
+              }
+            }
+          }
+
+          if !user.isAnonymous {
+            Section {
+              ShareLinksView(navigationID: .userID(user.id), shareTitle: user.name.display)
+            }
+          }
+        } label: {
+          OuterScreenOmniMenuLabel()
+        }
       }
-    }
-
-    ToolbarItem(placement: .navigationBarTrailing) {
-      Menu {
-        if isMyself {
-          Section {
-            Button(action: { editSignature() }) {
-              Label("Edit Signature", systemImage: "pencil.line")
+    } else {
+      ToolbarItem(placement: .principal) {
+        if shouldShowList {
+          Picker("Tab", selection: $tab.animation()) {
+            ForEach(Tab.allCases, id: \.self) {
+              Text($0.rawValue).tag($0)
             }
-          }
+          }.pickerStyle(SegmentedPickerStyle())
+            .frame(minWidth: 160)
         }
+      }
 
-        if !isMyself {
-          Section {
-            if !user.isAnonymous {
-              Button(action: { newShortMessage() }) {
-                Label("New Short Message", systemImage: "message")
-              }
-            }
-            Button(role: blocked ? nil : .destructive, action: { blockWords.toggle(user: user.name) }) {
-              if blocked {
-                Label("Unblock This User", systemImage: "hand.raised")
-              } else {
-                Label("Block This User", systemImage: "hand.raised")
+      ToolbarItem(placement: .navigationBarTrailing) {
+        Menu {
+          if isMyself {
+            Section {
+              Button(action: { editSignature() }) {
+                Label("Edit Signature", systemImage: "pencil.line")
               }
             }
           }
-        }
 
-        if !user.isAnonymous {
-          Section {
-            ShareLinksView(navigationID: .userID(user.id), shareTitle: user.name.display)
+          if !isMyself {
+            Section {
+              if !user.isAnonymous {
+                Button(action: { newShortMessage() }) {
+                  Label("New Short Message", systemImage: "message")
+                }
+              }
+              Button(role: blocked ? nil : .destructive, action: { blockWords.toggle(user: user.name) }) {
+                if blocked {
+                  Label("Unblock This User", systemImage: "hand.raised")
+                } else {
+                  Label("Block This User", systemImage: "hand.raised")
+                }
+              }
+            }
           }
+
+          if !user.isAnonymous {
+            Section {
+              ShareLinksView(navigationID: .userID(user.id), shareTitle: user.name.display)
+            }
+          }
+        } label: {
+          Label("More", systemImage: "ellipsis".maybeCircledSymbol)
         }
-      } label: {
-        Label("More", systemImage: "ellipsis".maybeCircledSymbol)
       }
     }
   }
@@ -179,6 +230,11 @@ struct UserProfileView: View {
 
   var body: some View {
     List {
+      if outerVerticalEdge != nil {
+        Section {
+          OuterScreenHeaderView(kicker: "User Profile".localized, title: title)
+        }
+      }
       Section(header: Text("User Profile")) {
         UserView(user: user, style: .huge, loadRemote: true)
 
@@ -202,7 +258,7 @@ struct UserProfileView: View {
     .refreshable { await refresh() }
     .withTopicDetailsAction() // for signature only
     .mayGroupedListStyle()
-    .navigationTitle(title)
+    .navigationTitle(outerVerticalEdge != nil ? "" : title)
     .navigationBarTitleDisplayMode(.inline)
   }
 

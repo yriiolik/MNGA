@@ -9,8 +9,10 @@ import Foundation
 import SwiftUI
 
 struct TopicHistoryListView: View {
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
   @StateObject var dataSource: PagingDataSource<TopicHistoryResponse, TopicSnapshot>
   @StateObject var search = BasicSearchModel()
+  @State private var triggerRefresh = false
 
   static func build() -> Self {
     let dataSource = PagingDataSource<TopicHistoryResponse, TopicSnapshot>(
@@ -60,19 +62,56 @@ struct TopicHistoryListView: View {
         ContentUnavailableView("No Results", systemImage: "magnifyingglass")
       } else {
         List {
-          SafeForEach(
-            $dataSource.items,
-            id: \.topicSnapshot.id,
-            where: { search.commitedText == nil || $0.topicSnapshot.subject.full.contains(search.commitedText!) },
-          ) { snapshotBinding in
-            topicLink($snapshot: snapshotBinding)
+          if outerVerticalEdge != nil {
+            Section {
+              OuterScreenHeaderView(title: "History".localized)
+              if search.isOuterSearchPresented {
+                OuterScreenSearchBarRow(model: search, prompt: "Search History".localized)
+              }
+            }
+          }
+          Section {
+            EmptyView().id("top-placeholder")
+            SafeForEach(
+              $dataSource.items,
+              id: \.topicSnapshot.id,
+              where: { search.commitedText == nil || $0.topicSnapshot.subject.full.contains(search.commitedText!) },
+            ) { snapshotBinding in
+              topicLink($snapshot: snapshotBinding)
+            }
           }
         }
       }
     }
-    .navigationTitle("History")
-    .refreshable(dataSource: dataSource)
+    .navigationTitle(outerVerticalEdge != nil ? "" : "History")
+    .refreshable(dataSource: dataSource, triggerRefresh: triggerRefresh)
     .mayGroupedListStyle()
     .searchable(model: search, prompt: "Search History".localized)
+    .toolbar {
+      if outerVerticalEdge != nil {
+        MaybeToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          Button(action: { triggerRefresh.toggle() }) {
+            if dataSource.isRefreshing, !dataSource.notLoaded {
+              ProgressView()
+            } else {
+              Label("Refresh", systemImage: "arrow.clockwise")
+            }
+          }
+        }
+        MaybeToolbarSpacer(.fixed, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+          Button(action: {
+            if search.isOuterSearchPresented {
+              search.dismissOuterSearch()
+            } else {
+              search.activateOuterSearch()
+            }
+          }) {
+            Label("Search", systemImage: search.isOuterSearchPresented ? "xmark" : "magnifyingglass")
+          }
+        }
+      }
+    }
   }
 }

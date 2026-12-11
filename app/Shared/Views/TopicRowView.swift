@@ -9,6 +9,8 @@ import Foundation
 import SwiftUI
 
 struct TopicLikeRowInnerView<S: View>: View {
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
+
   let subjectView: () -> S
   let num: UInt32
   let lastNum: UInt32?
@@ -38,7 +40,7 @@ struct TopicLikeRowInnerView<S: View>: View {
           }
         }
       }
-    }.padding(.vertical, 2)
+    }.padding(.vertical, outerVerticalEdge != nil ? 4 : 2)
   }
 }
 

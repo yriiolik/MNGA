@@ -24,6 +24,7 @@ enum PostFontSize {
 
 struct PostContentView<S: Sequence & Hashable>: View where S.Element == Span {
   @StateObject var pref = PreferencesStorage.shared
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
 
   let spans: S
   let error: String?
@@ -35,7 +36,7 @@ struct PostContentView<S: Sequence & Hashable>: View where S.Element == Span {
   let initialInQuote: Bool
 
   var defaultFont: Font {
-    let useLargerFont = pref.postRowLargerFont
+    let useLargerFont = pref.postRowLargerFont || outerVerticalEdge != nil
 
     return switch fontSize {
     case .small:

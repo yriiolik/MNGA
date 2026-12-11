@@ -15,6 +15,7 @@ struct PostReplyChainView: View {
   @StateObject private var action = TopicDetailsActionModel()
   @StateObject var prefs = PreferencesStorage.shared
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.outerVerticalEdge) private var outerVerticalEdge
 
   let chain: [PostId]
   let topic: Topic
@@ -37,22 +38,29 @@ struct PostReplyChainView: View {
 
   var body: some View {
     List {
-      ForEach(chain, id: \.hashValue) { id in
-        if let post = resolver.post(for: id) {
-          buildRow(post: post)
-        } else if resolver.failed.contains(id) {
-          EmptyRowView(title: "Reply not found. It may have been deleted.")
-        } else {
-          LoadingRowView(high: true)
-            .onAppear { resolver.load(id: id) }
+      if outerVerticalEdge != nil {
+        Section {
+          OuterScreenHeaderView(title: "Replies".localized)
+        }
+      }
+      Section {
+        ForEach(chain, id: \.hashValue) { id in
+          if let post = resolver.post(for: id) {
+            buildRow(post: post)
+          } else if resolver.failed.contains(id) {
+            EmptyRowView(title: "Reply not found. It may have been deleted.")
+          } else {
+            LoadingRowView(high: true)
+              .onAppear { resolver.load(id: id) }
+          }
         }
       }
     }
     .environmentObject(resolver)
-    .navigationTitle("Replies")
+    .navigationTitle(outerVerticalEdge != nil ? "" : "Replies")
     .withTopicDetailsAction(action: action)
     .environment(\.enableShowReplyChain, false)
-    .mayGroupedListStyle()
+    .outerScreenFullBleedList(enableSwipeBack: true)
     .refreshable { resolver.resetFailures() }
     .navigationDestination(item: $action.navigateToAuthorOnly) { author in
       TopicDetailsView.build(topic: topic, only: author, locateFloorInTopic: locateFloorInTopic)

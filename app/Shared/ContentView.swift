@@ -114,6 +114,7 @@ struct ContentView: View {
       .environmentObject(paywall)
       .environmentObject(columnVisibility)
       .environment(\.usesColumnLayout, usesColumnLayout)
+      .observeOuterScreen()
   }
 }
 
@@ -138,6 +139,7 @@ struct GlobalSheetsModifier: ViewModifier {
       .sheet(isPresented: $prefs.showing) { PreferencesView() }
       .modifier(PaywallSheetModifier())
       .fullScreenCover(isPresented: $viewingImage.showing) { NewImageViewer() }
+      .observeOuterScreen()
   }
 }
 
